@@ -6,3 +6,9 @@ results/
 *.json.key
 service-account*.json
 .DS_Store
+
+ollama.log
+*.key
+wallets/
+.bittensor/
+_archive/
