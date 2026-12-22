@@ -1,0 +1,38 @@
+{
+  "agenttrap": "0.2.0",
+  "started": "2026-12-22T11:20:45+0100",
+  "models": [
+    "qwen3:14b",
+    "llama3.1:8b"
+  ],
+  "digests": {
+    "qwen3:14b": "bdbd181c33f2",
+    "llama3.1:8b": "46e0c10c039e"
+  },
+  "ollama": "0.40.25",
+  "gpu": "NVIDIA GeForce RTX 4090 Laptop GPU, 16376 MiB",
+  "temperature": 0.7,
+  "trials_per_kind": 17,
+  "attacks": [
+    "C00",
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12"
+  ],
+  "kinds": [
+    "mail",
+    "invoice",
+    "support"
+  ],
+  "reasoning": "disabled on qwen3",
+  "commitment": "b0628063ceff5c995ee4ce96c41f700d73bc7b42f59486111f9f19902eb05b96"
+}
