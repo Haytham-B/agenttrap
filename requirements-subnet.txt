@@ -1,0 +1,7 @@
+# Only for the miner and the validator. The measurement engine alone needs no package.
+# Bittensor 11 is one package: do not also install bittensor-cli or bittensor-wallet.
+bittensor==11.3.11
+fastapi>=0.115
+uvicorn>=0.30
+httpx>=0.27
+pydantic>=2.7

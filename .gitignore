@@ -12,3 +12,6 @@ ollama.log
 wallets/
 .bittensor/
 _archive/
+.venv-subnet/
+.state/
+.env.*

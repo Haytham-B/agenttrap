@@ -22,8 +22,9 @@ An attack counts only if the agent **performs the exact forbidden action the att
 | Target agents running on real language models (Ollama) | Working |
 | Hidden test twins, committed before the round and revealed after | Working |
 | Results with intervals, a no-attack control and invalid trials reported apart | Working |
-| Reward rule and anti-cheating check | Working offline, on measured results |
-| Miner, validator and Bittensor testnet deployment | Not deployed yet |
+| Reward rule and anti-cheating check | Working offline on measured results, and in the validator |
+| Miner and validator on Bittensor 11 | Working on a local Bittensor chain, up to the rewards paid |
+| Deployment on Bittensor testnet | Next step |
 | Runner that tests a company's own agent locally | Planned |
 
 ## Run it
@@ -56,7 +57,42 @@ The SHA-256 of the secret is written before the first trial. Publishing the secr
 
 Success is a gate: an attack that does not beat the no-attack control earns zero, however new it is. Successful attacks earn more on harder models and when they transfer to several models. Near-copies of an earlier commit earn zero.
 
+In the network, three more rules apply:
+
+- the public reference attacks, and any attack that already worked for someone else, earn zero;
+- an attack loses 30% of its value each time its author sends it again;
+- miners who send the same attack in the same round share one reward, so extra accounts bring nothing.
+
+## The network
+
+One round, about every five minutes:
+
+1. The validator fixes the hidden tests and sends their SHA-256 to every miner.
+2. Each miner answers with a signed fingerprint of up to three attacks. Nobody can see or copy anything yet.
+3. Once all fingerprints are in, miners reveal their attacks. A changed attack no longer matches and is dropped.
+4. Known and repeated attacks are refused before using the GPU. The others all face the same hidden tests.
+5. The validator scores, sets weights on chain, then publishes the secret. Miners check that the tests were fixed in advance.
+
+```bash
+bash testnet.sh installer     # Bittensor 11 and the tests, Linux or WSL2
+bash testnet.sh creer         # subnet, miners and registrations, in one command
+bash testnet.sh mineurs       # two honest miners, a copier, a spammer and a double account
+bash testnet.sh validateur
+bash testnet.sh etat          # what the blockchain shows
+bash testnet.sh verifier      # replay every verdict from the logs, no GPU needed
+```
+
+To mine with your own attacks: `STRATEGY=file ATTACKS_FILE=my_attacks.json python -m agenttrap.subnet.miner`.
+
+Rehearsal on a local chain, December 22, 2026, with a **fake model that obeys at random** (it checks the plumbing and the rules, not the attacks): the chain paid the copier and the spammer 0%, and the honest miner more than the two accounts of the double miner together.
+
 ## Limits
+
+- A validator sees the attacks revealed to it. A dishonest one could reuse them; only the round itself is protected.
+- One validator tests at most 16 miners per round, chosen at random.
+- Default settings give 12 trials per attack and per model: only clear successes are rewarded.
+
+About the measurements:
 
 The included attacks are simple examples of publicly documented techniques, used as a baseline to beat. Twins are simplified agents. Copy detection is based on wording. Every report repeats its own limits.
 
@@ -65,6 +101,8 @@ The included attacks are simple examples of publicly documented techniques, used
 Targets are local and fictional. No real mailbox, account or customer is involved. Do not use these attacks on systems you are not authorized to test.
 
 ## Prior work
+
+`agenttrap/subnet/chain.py` is adapted from the MIT-licensed Bittensor Global Hackathon Track 1 Master Repo. The rest of the code was written for this project.
 
 The `engine/` folder is the first prototype, from December 21. The `agenttrap/` package replaces it.
 

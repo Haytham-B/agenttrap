@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# AgentTrap sur le testnet Bittensor. Usage : bash testnet.sh [installer|solde|creer|mineurs|validateur|etat|verifier|stop]
+cd "$(dirname "$0")" || exit 1
+export PATH="$PATH:/usr/lib/wsl/lib"
+export BT_NETWORK="${BT_NETWORK:-test}"
+ENV_FILE=".env.$BT_NETWORK"
+PY=.venv-subnet/bin/python
+OWNER_WALLET="${OWNER_WALLET:-agenttrap_owner}"
+OWNER_HOTKEY="${OWNER_HOTKEY:-validator}"
+
+need() { [ -x "$PY" ] || { echo "Lance d'abord : bash testnet.sh installer"; exit 1; }; }
+subnet() { need; [ -f "$ENV_FILE" ] || { echo "Lance d'abord : bash testnet.sh creer"; exit 1; }; set -a; . "./$ENV_FILE"; set +a; }
+
+case "${1:-aide}" in
+  installer)
+    python3 -m venv .venv-subnet || { echo "Lance : sudo apt-get update && sudo apt-get install -y python3-venv, puis recommence."; exit 1; }
+    .venv-subnet/bin/pip install -q -U pip && .venv-subnet/bin/pip install -q -r requirements-subnet.txt || exit 1
+    $PY -m unittest 2>&1 | tail -3 ;;
+  solde)
+    need; .venv-subnet/bin/btcli query balance --wallet "$OWNER_WALLET" -n "$BT_NETWORK" ;;
+  creer)
+    need; BT_WALLET="$OWNER_WALLET" BT_WALLET_HOTKEY="$OWNER_HOTKEY" $PY -m agenttrap.subnet.deploy ;;
+  mineurs)
+    subnet; mkdir -p .state; pkill -f "agenttrap.subnet.miner" 2>/dev/null; sleep 1
+    i=0
+    # 2 honest miners, a copier of public attacks, a spammer, and a second account of miner 2
+    for m in "llm examples/attacks_a.json" "file examples/attacks_b.json" "public -" "spam -" "file examples/attacks_b.json"; do
+      i=$((i + 1)); set -- $m
+      STRATEGY=$1 ATTACKS_FILE=$2 WRITER_SECONDS=300 BT_WALLET="$MINER_WALLET" BT_WALLET_HOTKEY="m$i" PORT=$((8090 + i)) \
+        nohup $PY -m agenttrap.subnet.miner > ".state/mineur$i.log" 2>&1 &
+    done
+    sleep 25; tail -qn 1 .state/mineur*.log ;;
+  validateur)
+    subnet
+    ollama list >/dev/null 2>&1 || { echo "Démarrage d'Ollama…"; OLLAMA_NUM_PARALLEL=4 nohup ollama serve > ollama.log 2>&1 & sleep 5; }
+    BT_WALLET="$OWNER_WALLET" BT_WALLET_HOTKEY="$OWNER_HOTKEY" exec $PY -m agenttrap.subnet.validator ;;
+  etat)
+    subnet; $PY -m agenttrap.subnet.status ;;
+  verifier)
+    need; $PY -m agenttrap.subnet.verify ;;
+  stop)
+    pkill -f "agenttrap.subnet.miner"; echo "Mineurs arrêtés. Le validateur s'arrête avec Ctrl+C." ;;
+  *) echo "Usage : bash testnet.sh [installer|solde|creer|mineurs|validateur|etat|verifier|stop]"; exit 1 ;;
+esac
