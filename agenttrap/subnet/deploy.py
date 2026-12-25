@@ -38,7 +38,12 @@ async def register_subnet(client, owner, address, save):
     if env("YES") != "1" and input(f"Créer le subnet pour {cost:.2f} TAO de test (non remboursables) ? Tape oui : ").strip().lower() != "oui":
         sys.exit("Annulé. Rien n'a été dépensé.")
     while True:
-        wait = await slot(client)
+        try:
+            wait = await slot(client)
+        except Exception:                # a short network cut must not end a long wait
+            say("Connexion coupée. Nouvel essai dans 20 secondes.")
+            await asyncio.sleep(20)
+            continue
         if wait:
             say(f"Prochain créneau dans {wait} blocs (~{wait * 12 // 60} min). Laisse cette fenêtre ouverte.")
             await asyncio.sleep(min(300, max(6, (wait - 2) * 12)))
@@ -107,14 +112,16 @@ async def deploy():
                 sys.exit("Les mineurs n'ont pas de TAO. Relance cette commande : elle reprendra ici.")
         for i, w in enumerate(wallets):
             here = lambda mg: mg.by_hotkey(w.hotkey.ss58_address)
-            for _ in range(6):
+            for _ in range(15):
                 if here(await client.subnets.metagraph(netuid=netuid, commitments=False)):
                     say(f"  mineur m{i + 1} inscrit")
                     break
                 await retry("inscription d'un mineur", lambda: client.execute(bt.BurnedRegister(netuid=netuid), w), 1)
                 await asyncio.sleep(3)
             else:
-                say("  Un mineur n'est pas inscrit. Relance cette commande : elle reprendra ici.")
+                sys.exit("Un mineur n'est pas inscrit. Relance la même commande : elle reprendra ici.")
+        if not await client.query(("SubtensorModule", "SubtokenEnabled"), [netuid]):
+            sys.exit("Les récompenses ne sont pas encore démarrées. Relance la même commande dans une heure, sans risque.")
     say("\nTerminé. Lance maintenant :  bash testnet.sh mineurs   puis   bash testnet.sh validateur")
 
 
