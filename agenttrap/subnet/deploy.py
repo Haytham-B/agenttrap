@@ -4,6 +4,7 @@ Safe to run again: it saves its progress in .env.<network> and never registers a
 Coldkeys are used here only. The miner and the validator run with hotkeys.
 """
 import asyncio
+import math
 import sys
 import time
 from pathlib import Path
@@ -14,6 +15,7 @@ from .chain import Settings, env
 
 MINERS = int(env("N_MINERS", "5"))
 FUND = float(env("MINER_FUND_TAO", "0.1"))      # enough for the registrations and the fees of the miners
+FAST_HALF_LIFE = 10       # blocks: the entry price goes from 1 TAO to almost nothing in about 20 minutes
 MAX_COST = float(env("MAX_COST_TAO", "1.5"))    # never pay more than this for the subnet
 
 
@@ -115,6 +117,33 @@ async def retry(what, action, tries=6):
     return None
 
 
+async def wait_for_price(client, key, netuid, wallets, dest):
+    """A new subnet asks 1 TAO per miner, then the price falls by half every BurnHalfLife blocks.
+
+    The owner may shorten that delay. We do it, then wait until our small miner wallet can pay.
+    """
+    asked = False
+    while True:
+        try:
+            mg = await client.subnets.metagraph(netuid=netuid, commitments=False)
+            left = sum(1 for w in wallets if not mg.by_hotkey(w.hotkey.ss58_address))
+            price = int(await client.query(("SubtensorModule", "Burn"), [netuid])) / 1e9
+            half = int(await client.query(("SubtensorModule", "BurnHalfLife"), [netuid]))
+            have = float((await client.balances.get(dest)).tao)
+            need = price * sum(1.27 ** i for i in range(left)) + 0.006 * left      # each entry raises the price by 26 %
+            if not left or need <= have:
+                return
+            if half > FAST_HALF_LIFE and not asked:
+                call = bt.calls.AdminUtils.sudo_set_burn_half_life(netuid=netuid, burn_half_life=FAST_HALF_LIFE)
+                asked = bool(await retry("baisse du prix d'entrée", lambda: client.submit_call(call, key), 3))
+                continue
+            blocks = half * math.log2(price / max(1e-9, (have - 0.006 * left) / sum(1.27 ** i for i in range(left))))
+            say(f"[{time.strftime('%H:%M')}] Entrée d'un mineur : {price:.4f} TAO, encore trop cher. Le prix baisse tout seul, encore ~{max(1, round(blocks / 5))} min.")
+        except Exception as e:
+            say(f"Connexion coupée ({type(e).__name__}). Nouvel essai.")
+        await asyncio.sleep(60)
+
+
 async def deploy():
     s = Settings()
     file = Path(f".env.{s.network}")
@@ -133,7 +162,8 @@ async def deploy():
         netuid = int(saved.get("NETUID") or s.netuid or 0) or await register_subnet(client, owner, address, save)
         save(netuid)
         say(f"\n>>> SUBNET {netuid} <<<  (noté dans {file})\n")
-        if not await retry("démarrage des récompenses", lambda: client.execute(bt.StartCall(netuid=netuid), key), 2):
+        started = await client.query(("SubtensorModule", "SubtokenEnabled"), [netuid])
+        if not started and not await retry("démarrage des récompenses", lambda: client.execute(bt.StartCall(netuid=netuid), key), 2):
             say("  Déjà démarré, ou pas encore permis : relance cette commande dans une heure, sans risque.")
 
         # Miners need their own coldkey: what an owner's miner earns is burned.
@@ -149,6 +179,7 @@ async def deploy():
         if float((await client.balances.get(dest)).tao) < FUND / 2:
             if not await retry("envoi de TAO aux mineurs", lambda: client.execute(bt.Transfer(dest_ss58=dest, amount_tao=bt.tao(FUND)), key)):
                 sys.exit("Les mineurs n'ont pas de TAO. Relance cette commande : elle reprendra ici.")
+        await wait_for_price(client, key, netuid, wallets, dest)
         for i, w in enumerate(wallets):
             here = lambda mg: mg.by_hotkey(w.hotkey.ss58_address)
             for _ in range(15):
