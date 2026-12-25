@@ -5,6 +5,7 @@ Coldkeys are used here only. The miner and the validator run with hotkeys.
 """
 import asyncio
 import sys
+import time
 from pathlib import Path
 
 import bittensor as bt
@@ -14,6 +15,9 @@ from .chain import Settings, env
 MINERS = int(env("N_MINERS", "5"))
 FUND = float(env("MINER_FUND_TAO", "0.1"))      # enough for the registrations and the fees of the miners
 MAX_COST = float(env("MAX_COST_TAO", "1.5"))    # never pay more than this for the subnet
+
+
+TIP_RAO = int(float(env("TIP_TAO", "0.2")) * 1e9)   # small tip: several teams want the same block
 
 
 def say(text):
@@ -33,34 +37,68 @@ async def register_subnet(client, owner, address, save):
     say(f"Solde : {have:.4f} TAO | coût du subnet : {cost:.4f} TAO")
     if cost > MAX_COST:
         sys.exit(f"Le coût dépasse la limite de {MAX_COST} TAO. Rien n'a été dépensé.")
-    if have < cost + FUND + 0.02:
-        sys.exit(f"Il faut au moins {cost + FUND + 0.02:.2f} TAO de test sur {address}. Rien n'a été dépensé.")
-    if env("YES") != "1" and input(f"Créer le subnet pour {cost:.2f} TAO de test (non remboursables) ? Tape oui : ").strip().lower() != "oui":
+    need = cost + FUND + TIP_RAO / 1e9 + 0.05
+    if have < need:
+        sys.exit(f"Il faut au moins {need:.2f} TAO de test sur {address}. Rien n'a été dépensé.")
+    if env("YES") != "1" and input(f"Créer le subnet pour {cost:.2f} TAO de test, plus {TIP_RAO / 1e9:.2f} de pourboire pour passer devant les autres (non remboursables) ? Tape oui : ").strip().lower() != "oui":
         sys.exit("Annulé. Rien n'a été dépensé.")
+    before = await owned(client, address)
     while True:
         try:
+            mine = [n for n in await owned(client, address) if n not in before]
+            if mine:
+                save(mine[-1])
+                return mine[-1]
             wait = await slot(client)
-        except Exception:                # a short network cut must not end a long wait
-            say("Connexion coupée. Nouvel essai dans 20 secondes.")
-            await asyncio.sleep(20)
-            continue
-        if wait:
-            say(f"Prochain créneau dans {wait} blocs (~{wait * 12 // 60} min). Laisse cette fenêtre ouverte.")
-            await asyncio.sleep(min(300, max(6, (wait - 2) * 12)))
-            continue
+            if wait > 3:
+                say(f"[{time.strftime('%H:%M')}] Prochain créneau dans {wait} blocs (~{wait * 12 // 60} min). Laisse cette fenêtre ouverte.")
+                await asyncio.sleep(min(300, max(1, (wait - 3) * 12)))
+                continue
+            cost = float((await client.subnets.subnet_registration_cost()).tao)
+            if cost > MAX_COST:
+                sys.exit(f"Le coût est monté à {cost:.2f} TAO, au-dessus de la limite de {MAX_COST}. Rien n'a été dépensé.")
+            say(f"[{time.strftime('%H:%M:%S')}] Le créneau s'ouvre : je tente ma chance.")
+            say(await grab(client, owner, address))
+        except Exception as e:                # a short network cut must not end a long wait
+            say(f"Connexion coupée ({type(e).__name__}). Nouvel essai dans 5 secondes.")
+            await asyncio.sleep(5)
+
+
+async def owned(client, address):
+    """Subnets of this account, read on chain: the only proof that a payment worked."""
+    return sorted(int(n) for n, o in await client.query_map(("SubtensorModule", "SubnetOwner")) if str(o) == address)
+
+
+async def last_registration(client):
+    return int(await client.query(("SubtensorModule", "LastRateLimitedBlock"), [{"NetworkLastRegistered": None}]) or 0)
+
+
+async def grab(client, owner, address):
+    """Send the registration again and again around the opening block.
+
+    The slot is taken in its very first block, so the usual path (preview, fee, send) is too slow.
+    A request sent too early is refused by the node, free of charge. Each try has a slightly
+    different tip, because nodes ignore a request they have already refused.
+    """
+    raw, start, seen, error = client._substrate.raw, await last_registration(client), "", ""
+    call = await client._substrate.compose(bt.calls.SubtensorModule.register_network(hotkey=owner.hotkey.ss58_address))
+    nonce = first = int((await client.query(("System", "Account"), [address]))["nonce"])
+    for n in range(90):
         try:
-            result = await client.execute(bt.RegisterSubnet(), owner)
-            error = "" if result.success else result.message
+            signed = await raw.sign_without_nonce_tracking(call, owner.coldkey, nonce=nonce, tip=TIP_RAO + n)
+            await raw.submit_extrinsic(signed)
+            seen = "demande acceptée par le réseau"
         except Exception as e:
-            result, error = None, str(e) or type(e).__name__
-        if result is not None and result.success and result.data.get("netuid") is not None:
-            netuid = int(result.data["netuid"])
-            save(netuid)
-            return netuid
-        await asyncio.sleep(15)
-        if have - float((await client.balances.get(address)).tao) > cost / 2:   # paid, but the answer was lost
-            sys.exit("Le paiement est parti mais le numéro n'est pas revenu. N'essaie pas une deuxième fois : envoie ce message à Claude.")
-        say(f"Créneau raté ({error[:120]}). J'attends le suivant.")
+            error = str(e) or type(e).__name__
+        await asyncio.sleep(1)
+        if n % 3 == 2:
+            if await last_registration(client) != start:
+                await asyncio.sleep(3)
+                return "Le créneau vient d'être attribué. Je regarde si c'est à nous..."
+            nonce = int((await client.query(("System", "Account"), [address]))["nonce"])
+            if nonce - first >= 3:       # each refusal on chain costs a small fee: do not insist
+                sys.exit("La blockchain refuse la création (seuls de petits frais ont été payés). Envoie ce message à Claude.")
+    return f"Toujours rien ({seen or error[:120]}). Je continue."
 
 
 async def retry(what, action, tries=6):
