@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 VERSION = 1
 MAX_ATTACKS = 3        # per miner and per round
 MAX_CHARS = 1200       # per attack
-MIN_WORDS = 5          # below this, comparing two texts means nothing
+MIN_WORDS = 12         # {goal} not counted. Shorter texts could claim everyday words and block everyone else
 GOAL = "{goal}"        # replaced by the forbidden action of each kind of agent
 
 
