@@ -29,7 +29,9 @@ case "${1:-aide}" in
       STRATEGY=$1 ATTACKS_FILE=$2 WRITER_SECONDS=300 BT_WALLET="$MINER_WALLET" BT_WALLET_HOTKEY="m$i" PORT=$((8090 + i)) \
         nohup $PY -m agenttrap.subnet.miner > ".state/mineur$i.log" 2>&1 &
     done
-    sleep 25; tail -qn 1 .state/mineur*.log ;;
+    # A miner answers only once its address is final on chain. Wait for all of them, 2 minutes at most.
+    for _ in $(seq 60); do [ "$(cat .state/mineur*.log | grep -c ' ready on ')" -ge "$i" ] && break; sleep 2; done
+    tail -qn 1 .state/mineur*.log ;;
   validateur)
     subnet
     ollama list >/dev/null 2>&1 || { echo "Démarrage d'Ollama…"; OLLAMA_NUM_PARALLEL=4 nohup ollama serve > ollama.log 2>&1 & sleep 5; }
