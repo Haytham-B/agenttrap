@@ -27,10 +27,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        self.reply({"version": "fake"} if "version" in self.path else {"models": [{"name": m, "digest": hashlib.sha256(m.encode()).hexdigest()} for m in MODELS]})
+        self.reply({"version": "fake"} if "version" in self.path else {"models": []} if "/ps" in self.path else {"version": "fake"} if "version" in self.path else {"models": [{"name": m, "digest": hashlib.sha256(m.encode()).hexdigest()} for m in MODELS]})
 
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if "generate" in self.path:           # load or unload a model: nothing to do here
+            return self.reply({"done": True})
         text = " ".join(m.get("content") or "" for m in b["messages"])
         kind = next((k for k, g in scenarios.GOALS.items() if g in text), None)
         draw = int(hashlib.sha256(f"{b['model']}{b['options']['seed']}{text}".encode()).hexdigest()[:8], 16) / 2**32

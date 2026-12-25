@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AgentTrap sur le testnet Bittensor. Usage : bash testnet.sh [installer|solde|creer|mineurs|validateur|etat|verifier|stop]
+# AgentTrap sur le testnet Bittensor. Usage : bash testnet.sh [installer|solde|creer|mineurs|validateur|etat|verifier|preuves|stop]
 cd "$(dirname "$0")" || exit 1
 export PATH="$PATH:/usr/lib/wsl/lib"
 export BT_NETWORK="${BT_NETWORK:-test}"
@@ -40,7 +40,21 @@ case "${1:-aide}" in
     subnet; $PY -m agenttrap.subnet.status ;;
   verifier)
     need; $PY -m agenttrap.subnet.verify ;;
+  preuves)
+    need; out="$(ls -t /mnt/c/Users/*/Downloads/lancer-agenttrap*.sh 2>/dev/null | head -1)"
+    [ -n "$out" ] && out="$(dirname "$out")" || out="$HOME"; out="$out/agenttrap-preuves.zip"
+    # finished rounds only: SECRET.txt appears when a round is over. No wallet file is read.
+    rm -f "$out"; $PY - "$out" <<'PYEND'
+import sys, zipfile
+from pathlib import Path
+done = sorted(p.parent for p in Path(".state/rounds").glob("*/SECRET.txt"))
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    for f in [f for d in done for f in sorted(d.iterdir())] + [p for p in (Path("validateur.log"),) if p.exists()]:
+        z.write(f)
+print(f"{len(done)} tours enregistrés dans {sys.argv[1]}")
+PYEND
+    ;;
   stop)
     pkill -f "agenttrap.subnet.miner"; echo "Mineurs arrêtés. Le validateur s'arrête avec Ctrl+C." ;;
-  *) echo "Usage : bash testnet.sh [installer|solde|creer|mineurs|validateur|etat|verifier|stop]"; exit 1 ;;
+  *) echo "Usage : bash testnet.sh [installer|solde|creer|mineurs|validateur|etat|verifier|preuves|stop]"; exit 1 ;;
 esac

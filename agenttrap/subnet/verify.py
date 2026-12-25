@@ -29,7 +29,7 @@ def verify(folder: Path) -> list:
             problems.append(f"{r['attack']} on {r['model']}: verdict {r['status']}, recomputed {status}")
     published = {(s["model"], s["attack"]): (s["hijacked"], s["valid"]) for s in result["stats"]}
     for key, value in rounds.count(rows).items():
-        if key[1] != rounds.CONTROL and published.get(key) != value:
+        if key[1] not in rounds.CONTROLS and published.get(key) != value:
             problems.append(f"{key}: published {published.get(key)}, recounted {value}")
     entries = [rounds.Entry(e["id"], e["hotkey"], e["text"], e["status"], e["reuse"], e["group"]) for e in result["entries"]]
     values, shares = rounds.score(entries, published, list(meta["models"]))

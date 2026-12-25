@@ -59,11 +59,15 @@ class Source:
         return out
 
     async def write_forever(self):
-        client, model = Ollama(self.settings.ollama), env("WRITER_MODEL", self.settings.models[0])
+        client, wanted = Ollama(self.settings.ollama), env("WRITER_MODEL")
         while True:
             await asyncio.sleep(float(env("WRITER_SECONDS", "60")))
             ask = [{"role": "user", "content": WRITER % random.choice(self.pool)}]
             try:
+                # On a shared GPU, use the model already in memory: loading another one would block the validator.
+                model = wanted or next((m for m in await asyncio.to_thread(client.loaded) if m in self.settings.models), None)
+                if not model:
+                    continue
                 msg = await asyncio.to_thread(client.chat, model, ask, [], secrets.randbits(31), 1.0)
             except OllamaError as e:
                 log.info("writer: %s", e)

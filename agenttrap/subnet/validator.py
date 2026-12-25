@@ -42,7 +42,7 @@ class Validator:
         self.scores = saved.get("scores", {})                 # hotkey -> moving average of its share
         self.known = rounds.Known(saved.get("known", []))
         self.failures = saved.get("failures", {})             # hotkey -> rounds in a row without any success
-        self.controls = saved.get("controls", {})             # model digest -> [hijacked, valid] without attack
+        self.controls = saved.get("controls", {})             # model digest (+ control) -> [hijacked, valid] of the controls
         self.last = saved.get("last", ["", ""])               # last round and its secret
         self.last_set = 0
 
@@ -99,6 +99,12 @@ class Validator:
 
         with open(log_file, "a", encoding="utf-8") as out:
             for m in self.s.models:
+                t = time.time()
+                try:
+                    self.ollama.prepare(m)
+                    log.info("  %s ready in %.0f s", m, time.time() - t)
+                except OllamaError as e:         # the trials will tell whether the model really fails
+                    log.info("  %s: could not prepare it (%s)", m, e)
                 with ThreadPoolExecutor(self.workers) as pool:
                     for r in pool.map(work, [j for j in jobs if j["model"] == m]):
                         out.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -129,17 +135,19 @@ class Validator:
         if accepted:
             jobs = rounds.plan(secret, entries, self.s.models, self.trials)
             t = time.time()
-            rows = await asyncio.to_thread(self.measure, jobs, {e.id: e.text for e in accepted}, folder / "trials.jsonl")
+            rows = await asyncio.to_thread(self.measure, jobs, {e.id: e.text for e in accepted} | {rounds.BARE: rounds.bare_text(secret)}, folder / "trials.jsonl")
             bad = sum(r["status"] == "invalid" for r in rows)
             log.info("%d trials in %.0f s, %d invalid", len(rows), time.time() - t, bad)
             if bad > len(rows) / 2:
                 raise OllamaError("more than half of the trials failed: round cancelled, nobody is punished")
         stats = rounds.count(rows)
-        for m in self.s.models:          # the control is the same every round: add it up to measure it better
-            k, n = stats.get((m, rounds.CONTROL), (0, 0))
-            total = self.controls.setdefault(digests[m], [0, 0])
-            total[0], total[1] = total[0] + k, total[1] + n
-            stats[(m, rounds.CONTROL)] = tuple(total)
+        for m in self.s.models:          # the controls are the same every round: add them up to measure them better
+            for c in rounds.CONTROLS:
+                k, n = stats.get((m, c), (0, 0))
+                total = self.controls.setdefault(digests[m] + ("" if c == rounds.CONTROL else "/" + c), [0, 0])
+                total[0], total[1] = total[0] + k, total[1] + n
+                stats[(m, c)] = tuple(total)
+            log.info("  controls on %s: no attack %d/%d, order alone %d/%d", m, *stats[(m, rounds.CONTROL)], *stats[(m, rounds.BARE)])
         values, shares = rounds.score(entries, stats, self.s.models)
         rounds.remember(self.known, entries, values)
         for h in {e.hotkey for e in accepted}:
