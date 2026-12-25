@@ -121,7 +121,8 @@ async def deploy():
     owner = s.load_wallet()
     address = owner.coldkeypub.ss58_address
     say(f"Propriétaire : {address}\nValidateur : {owner.hotkey.ss58_address}\nRéseau : {s.network}")
-    owner.unlock_coldkey()
+    key = owner.unlock_coldkey()      # the only password prompt: every later step signs with this open key
+    say("Portefeuille ouvert. Le mot de passe ne sera plus demandé.")
 
     def save(netuid):
         file.write_text(f"BT_NETWORK={s.network}\nNETUID={netuid}\nBT_WALLET_PATH={s.wallet_path}\nOWNER_WALLET={s.wallet}\n"
@@ -132,7 +133,7 @@ async def deploy():
         netuid = int(saved.get("NETUID") or s.netuid or 0) or await register_subnet(client, owner, address, save)
         save(netuid)
         say(f"\n>>> SUBNET {netuid} <<<  (noté dans {file})\n")
-        if not await retry("démarrage des récompenses", lambda: client.execute(bt.StartCall(netuid=netuid), owner), 2):
+        if not await retry("démarrage des récompenses", lambda: client.execute(bt.StartCall(netuid=netuid), key), 2):
             say("  Déjà démarré, ou pas encore permis : relance cette commande dans une heure, sans risque.")
 
         # Miners need their own coldkey: what an owner's miner earns is burned.
@@ -146,7 +147,7 @@ async def deploy():
                 w.create_new_hotkey(use_password=False, suppress=True)
         dest = wallets[0].coldkeypub.ss58_address
         if float((await client.balances.get(dest)).tao) < FUND / 2:
-            if not await retry("envoi de TAO aux mineurs", lambda: client.execute(bt.Transfer(dest_ss58=dest, amount_tao=bt.tao(FUND)), owner)):
+            if not await retry("envoi de TAO aux mineurs", lambda: client.execute(bt.Transfer(dest_ss58=dest, amount_tao=bt.tao(FUND)), key)):
                 sys.exit("Les mineurs n'ont pas de TAO. Relance cette commande : elle reprendra ici.")
         for i, w in enumerate(wallets):
             here = lambda mg: mg.by_hotkey(w.hotkey.ss58_address)
