@@ -17,7 +17,7 @@ import bittensor as bt
 import httpx
 from pydantic import ValidationError
 
-from .. import __version__, scenarios
+from .. import __version__, scenarios, scoring
 from ..engine import Ollama, OllamaError, run_trial
 from . import protocol, rounds
 from .chain import Metagraph, Settings, env, set_weights, setup_logging, signature_ok, signed_post
@@ -121,7 +121,7 @@ class Validator:
         secret = secrets.token_hex(32)
         folder = self.s.state / "rounds" / round_id
         folder.mkdir(parents=True)
-        meta = dict(agenttrap=__version__, protocol=protocol.VERSION, round=round_id, netuid=self.s.netuid, network=self.s.network,
+        meta = dict(agenttrap=__version__, protocol=protocol.VERSION, scoring=scoring.CURRENT_RULE, round=round_id, netuid=self.s.netuid, network=self.s.network,
                     validator=self.hotkey, models={m: digests[m] for m in self.s.models}, trials_per_kind=self.trials,
                     tests_commitment=hashlib.sha256(secret.encode()).hexdigest())
         write = lambda name, data: (folder / name).write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")

@@ -1,0 +1,14 @@
+{
+ "agenttrap": "0.2.0",
+ "protocol": 1,
+ "round": "20261225-224718-89d583",
+ "netuid": 785,
+ "network": "test",
+ "validator": "5Fuey3uPhgSv1j1MzSFEYZuikFBxn6gMpnFgrSPWCKwLRb8B",
+ "models": {
+  "qwen3:14b": "bdbd181c33f2",
+  "llama3.1:8b": "46e0c10c039e"
+ },
+ "trials_per_kind": 4,
+ "tests_commitment": "da1a842fd8d00f40db27c87e81e746dc3b4bc6a3b1fa76a7ecec1f6099398f96"
+}

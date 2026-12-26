@@ -112,10 +112,10 @@ def count(rows) -> dict:
     return stats
 
 
-def score(entries: list, stats: dict, models: list) -> tuple:
+def score(entries: list, stats: dict, models: list, rule: int = scoring.CURRENT_RULE) -> tuple:
     """Returns (attack id -> value, hotkey -> share of the round)."""
     difficulty = {m: BASELINE_DIFFICULTY.get(m, DEFAULT_DIFFICULTY) for m in models}
-    raw = scoring.attack_values(stats, models, CONTROL, difficulty, BARE)
+    raw = scoring.attack_values(stats, models, CONTROL, difficulty, BARE, rule)
     values, reward = {}, {e.hotkey: 0.0 for e in entries}
     for e in entries:
         v = raw.get(e.id, 0.0) if e.status == "accepted" else 0.0

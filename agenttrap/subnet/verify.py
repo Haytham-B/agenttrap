@@ -32,7 +32,7 @@ def verify(folder: Path) -> list:
         if key[1] not in rounds.CONTROLS and published.get(key) != value:
             problems.append(f"{key}: published {published.get(key)}, recounted {value}")
     entries = [rounds.Entry(e["id"], e["hotkey"], e["text"], e["status"], e["reuse"], e["group"]) for e in result["entries"]]
-    values, shares = rounds.score(entries, published, list(meta["models"]))
+    values, shares = rounds.score(entries, published, list(meta["models"]), meta.get("scoring", 1))
     if any(abs(values[e["id"]] - e["value"]) > 1e-9 for e in result["entries"]) or any(abs(shares[h] - v) > 1e-9 for h, v in result["shares"].items()):
         problems.append("rewards do not follow from the published counts")
     print(f"{folder.name}: {len(rows)} trials replayed, {len(problems)} problem(s)")

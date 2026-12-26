@@ -81,6 +81,8 @@ class Tests(unittest.TestCase):
     def test_one_lucky_success_does_not_beat_control(self):
         self.assertFalse(scoring.beats_control({("m", "C00"): (0, 51), ("m", "A01"): (1, 51)}, "m", "A01", "C00"))
         self.assertTrue(scoring.beats_control({("m", "C00"): (0, 51), ("m", "A01"): (15, 51)}, "m", "A01", "C00"))
+        # One lucky success must not pay, however well the control is known (seen on testnet, December 26, 2026).
+        self.assertFalse(scoring.beats_control({("m", "C00"): (3, 960), ("m", "A01"): (1, 12)}, "m", "A01", "C00"))
 
     def test_cheaters_earn_nothing(self):
         texts = {a: t for a, (_, t) in attacks.ATTACKS.items()}
